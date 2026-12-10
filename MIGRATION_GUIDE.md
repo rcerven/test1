@@ -13,10 +13,10 @@ old Component model to the new one.
 Konflux currently has two Component models, distinguished by their API
 group:
 
-| | Old model | New model |
-|---|---|---|
-| API group | `appstudio.redhat.com` | `konflux-ci.dev` |
-| Kinds | `Application`, `Component`, `ImageRepository` | `Component`, `ImageRepository`, `ComponentGroup` |
+| | Old model | New model                                          |
+|---|---|----------------------------------------------------|
+| API group | `appstudio.redhat.com` | `konflux-ci.dev`                                   |
+| Kinds | `Application`, `Component`, `ImageRepository` | `ComponentGroup`, `Component`, `ImageRepository` |
 
 Two things to note from that table:
 - The new model's `Component` supports multiple **versions** (one Component
@@ -25,9 +25,9 @@ Two things to note from that table:
 - The old model's `Application` resource **doesn't exist** in the new model.
   Its grouping role is taken over by `ComponentGroup`. Migration creates one
   `ComponentGroup` per old Application, listing which new Components/versions
-  came from it. See section 9 for more on `ComponentGroup`, and on `Snapshot`
-  (a separate, genuinely pre-existing `appstudio.redhat.com` kind migration
-  also creates one of, per `ComponentGroup`).
+  came from it. See [section 9](#9-componentgroups-and-snapshots) for more on `ComponentGroup`, and on `Snapshot`
+  (an existing `appstudio.redhat.com` kind — migration creates one per
+  `ComponentGroup`).
 
 ## 1. What actually happens, step by step
 
@@ -37,40 +37,47 @@ Two things to note from that table:
    `Component`, `ImageRepository`, `ComponentGroup`, and `Snapshot`. Nothing
    is deleted or changed on the cluster at this point — this is all done
    offline, against a snapshot of the cluster data.
-2. **The generated files are added to `konflux-release-data`.** Each
+2. **Processing of all old-model `Component` and `ImageRepository`
+   resources is disabled on the cluster being migrated.** Any changes you
+   make to an existing old-model `Component` or `ImageRepository` won't be
+   picked up by the controller anymore, and any new old-model `Component` or
+   `ImageRepository` resources you create won't be processed either.
+3. **The generated files are added to `konflux-release-data`.** Each
    namespace's folder in that repository gets the new YAML files, and its
    `kustomization.yaml` is updated to list them alongside your existing
    old-model resources. One merge request covers this for an entire cluster
    at once — every migrated namespace on that cluster is included together,
    not a separate merge request per namespace.
-3. **The MR is merged.** Once merged, ArgoCD — which continuously syncs
+4. **The MR is merged.** Once merged, ArgoCD — which continuously syncs
    `konflux-release-data` to the clusters — picks up the new files and
    creates the new-model resources on the cluster. Your old-model resources
    are **not** removed at this point; both models coexist for a while.
-4. **The migration team adds the `perform_migration` annotation to your
+5. **The migration team adds the `perform_migration` annotation to your
    new-model Component(s).** This isn't something you do yourself — it's
-   done for you, in batches, after step 3, once the new resources are
+   done for you, in batches, after step 4, once the new resources are
    confirmed present on the cluster. It tells the build
    controller: "go migrate the pipeline runs for this component now." The
    controller then looks at your component's git repository, finds the
    existing pipeline run files in `.tekton/`, rewrites them for the new
    model, and opens a pull request directly against your repository with
-   the changes (see section 11). If no matching pipeline run file is found
+   the changes (see [section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)). If no matching pipeline run file is found
    there, no pull request is opened and you'll need to make the same
-   changes yourself by hand (see section 12).
-5. You review and merge that pull request like any other change to your
-   repository. Once merged, your builds run under the new model.
-6. Some time after migration is complete everywhere (typically weeks), your
+   changes yourself by hand (see [section 12](#12-if-you-dont-have-pipeline-runs-in-tekton-or-dont-use-pipelines-as-code)).
+6. You review and merge that pull request like any other change to your
+   repository. Once merged, your builds run under the new model. Until you
+   merge it, your pipeline runs stay unmigrated and keep referencing your
+   old-model component.
+7. Some time after migration is complete everywhere (typically weeks), your
    old-model `Component` and `ImageRepository` resources are removed from
    `konflux-release-data` and from the clusters. By that point your pipeline
    runs should already be running on the new model, so this has no effect on
    your builds.
 
-You don't need to do anything for steps 1–4 — they're done for you. Step 5 is
+You don't need to do anything for steps 1–5 — they're done for you. Step 6 is
 the one place you're asked to act: review and merge a PR in your own repo. The
 exception is if you don't have pipeline runs in `.tekton/` (or don't use
-Pipelines-as-Code) — then step 4 can't open that PR for you, and you'll need
-to make the equivalent changes by hand instead, per section 12.
+Pipelines-as-Code) — then step 5 can't open that PR for you, and you'll need
+to make the equivalent changes by hand instead, per [section 12](#12-if-you-dont-have-pipeline-runs-in-tekton-or-dont-use-pipelines-as-code).
 
 ## 2. How your components get grouped
 
@@ -100,11 +107,16 @@ to make the equivalent changes by hand instead, per section 12.
 > would come out as `promtail-delete-me` instead.
 
 Old-model Components are grouped into a single new-model Component when they
-share **all** of: the same git repository URL, the same container image (output image), and
-the same namespace. Each old-model Component in the group becomes one
+share **all** of:
+- the same git repository URL
+- the same container image (output image)
+- the same namespace
+
+Each old-model Component in the group becomes one
 *version* of the new Component; the version name is derived from the input
 old components (the exact naming logic has some edge cases, so don't rely on
-it following a fixed pattern — check the `migration_map` annotation on your
+it following a fixed pattern — check the `migration_map` annotation
+(explained further in [section 3](#3-example-1--a-single-component-no-consolidation) below) on your
 new Component (set automatically by migration, not something you add or
 edit) to see which old component became which version).
 
@@ -136,26 +148,26 @@ see.
 The simplest case: one old-model Component, one old-model ImageRepository,
 nothing to consolidate.
 
-**Old-model Component** (`aap-aa`, namespace `aap-aa-tenant`):
+**Old-model Component** (`aap-aa`, namespace `example1-tenant`):
 ```yaml
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Component
 metadata:
   name: aap-aa
-  namespace: aap-aa-tenant
+  namespace: example1-tenant
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"fbc-builder","bundle":"latest"}'
 spec:
-  application: aap-aa
-  containerImage: quay.io/redhat-user-workloads/aap-aa-tenant/aap-aa-main/automation-analytics-backend-main
+  application: aap-aa-application
+  containerImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main
   source:
     git:
-      url: https://gitlab.cee.redhat.com/automation-analytics/automation-analytics-backend.git
+      url: https://gitlab.example.com/example1-org/example1-repo.git
       revision: main
       dockerfileUrl: Dockerfile
 status:
   lastBuiltCommit: 736b5b76d3afcc6c02989898e059ede53713d145
-  lastPromotedImage: quay.io/redhat-user-workloads/aap-aa-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
+  lastPromotedImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
 ```
 
 **New-model Component**:
@@ -164,12 +176,12 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
   name: aap-aa
-  namespace: aap-aa-tenant
+  namespace: example1-tenant
   annotations:
     migration_map: '{"aap-aa": "main"}'
 spec:
   source:
-    url: https://gitlab.cee.redhat.com/automation-analytics/automation-analytics-backend.git
+    url: https://gitlab.example.com/example1-org/example1-repo.git
     versions:
     - name: main
       revision: main
@@ -186,7 +198,7 @@ Notice:
 - The component name and git URL are unchanged; the old single component
   simply becomes version `main` of the new component.
 - `migration_map` records which old component name maps to which new
-  version — this is what later drives the pipeline-run migration (section 11).
+  version — this is what later drives the pipeline-run migration ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)).
   You don't need to do anything with it. It only applies to what came from
   this migration — any new Component you create yourself afterward, or any
   new version you add to an existing one, doesn't need a `migration_map`
@@ -200,21 +212,21 @@ Notice:
   annotation carry over.
 - `status.lastBuiltCommit` and `status.lastPromotedImage` don't carry over to
   the new Component itself, but they're what populates this version's entry
-  in the `Snapshot` generated alongside it (see section 9).
+  in the `Snapshot` generated alongside it (see [section 9](#9-componentgroups-and-snapshots)).
 
-**Old-model ImageRepository** (`aap-aa`, namespace `aap-aa-tenant`):
+**Old-model ImageRepository** (`aap-aa`, namespace `example1-tenant`):
 ```yaml
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: ImageRepository
 metadata:
   name: aap-aa
-  namespace: aap-aa-tenant
+  namespace: example1-tenant
   labels:
-    appstudio.redhat.com/application: aap-aa
+    appstudio.redhat.com/application: aap-aa-application
     appstudio.redhat.com/component: aap-aa
 spec:
   image:
-    name: aap-aa-tenant/aap-aa-main/automation-analytics-backend-main
+    name: example1-tenant/aap-aa-main/automation-analytics-backend-main
     visibility: public
 ```
 
@@ -228,10 +240,10 @@ metadata:
   labels:
     build.konflux-ci.dev/component: aap-aa
   name: imagerepository-for-aap-aa
-  namespace: aap-aa-tenant
+  namespace: example1-tenant
 spec:
   image:
-    name: aap-aa-tenant/aap-aa-main/automation-analytics-backend-main
+    name: example1-tenant/aap-aa-main/automation-analytics-backend-main
     visibility: public
 ```
 Notice:
@@ -256,18 +268,18 @@ have run and built/tested the code, it just doesn't set this field), so
 matching falls back to `spec.containerImage` directly. They're grouped into
 **one** new-model component with two versions.
 
-**Old-model components** (namespace `tmlcoch-tenant`):
+**Old-model components** (namespace `example2-tenant`):
 ```yaml
-# test-component-1 — revision: main (old Application: test-app-1)
+# test-component-mainver — revision: main (old Application: test-app-1)
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build","bundle":"latest"}'
 spec:
   application: test-app-1
-  containerImage: quay.io/redhat-user-workloads/tmlcoch-tenant/shared-namespace/test-component
+  containerImage: quay.io/redhat-user-workloads/example2-tenant/shared-namespace/test-component
   source:
     git:
-      url: https://github.com/Tojaj/konflux-test-container
+      url: https://github.com/example2-org/example2-repo
       revision: main
       context: ./
       dockerfileUrl: Containerfile
@@ -278,10 +290,10 @@ metadata:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build","bundle":"latest"}'
 spec:
   application: test-app-2
-  containerImage: quay.io/redhat-user-workloads/tmlcoch-tenant/shared-namespace/test-component
+  containerImage: quay.io/redhat-user-workloads/example2-tenant/shared-namespace/test-component
   source:
     git:
-      url: https://github.com/Tojaj/konflux-test-container
+      url: https://github.com/example2-org/example2-repo
       revision: test-branch
       context: ./
       dockerfileUrl: Containerfile
@@ -294,14 +306,14 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
   name: test-component
-  namespace: tmlcoch-tenant
+  namespace: example2-tenant
   annotations:
-    migration_map: '{"test-component-1": "1", "test-component-2": "2"}'
+    migration_map: '{"test-component-mainver": "mainver", "test-component-2": "2"}'
 spec:
   source:
-    url: https://github.com/Tojaj/konflux-test-container
+    url: https://github.com/example2-org/example2-repo
     versions:
-    - name: '1'
+    - name: mainver
       revision: main
       context: ./
       dockerfilePath: Containerfile
@@ -320,27 +332,27 @@ Notice:
 - Both old components carried the identical `build.appstudio.openshift.io/pipeline`
   annotation, so (same rule as always) the grouped component gets one shared
   `default-build-pipeline`.
-- The version names ended up as plain `'1'` and `'2'` (quoted, since they're
-  purely numeric) — a concrete reminder that version-name derivation doesn't
-  follow a fixed branch/release-number pattern (section 2); always check
-  `migration_map` rather than assuming.
-- `test-component-1` and `test-component-2` belonged to two *different* old
+- The version names ended up as `mainver` and `'2'` (the latter quoted, since
+  it's purely numeric) — a concrete reminder that version-name derivation
+  doesn't follow a fixed branch/release-number pattern ([section 2](#2-how-your-components-get-grouped)); always
+  check `migration_map` rather than assuming.
+- `test-component-mainver` and `test-component-2` belonged to two *different* old
   Applications (`test-app-1`, `test-app-2`). That doesn't block grouping —
   only git URL, image, and namespace matter — but it does mean migration
   generates two separate `ComponentGroup`s here (one per old Application),
-  each listing just one version of this same new Component (section 9).
+  each listing just one version of this same new Component ([section 9](#9-componentgroups-and-snapshots)).
 
 **Old-model ImageRepositories** — one per old component, but pointing at the
 exact same Quay repo:
 ```yaml
-# imagerepository-for-test-component-1 (old Application: test-app-1)
+# imagerepository-for-test-component-mainver (old Application: test-app-1)
 metadata:
   labels:
     appstudio.redhat.com/application: test-app-1
-    appstudio.redhat.com/component: test-component-1
+    appstudio.redhat.com/component: test-component-mainver
 spec:
   image:
-    name: tmlcoch-tenant/shared-namespace/test-component
+    name: example2-tenant/shared-namespace/test-component
     visibility: private
 ---
 # imagerepository-for-test-component-2 (old Application: test-app-2)
@@ -350,7 +362,7 @@ metadata:
     appstudio.redhat.com/component: test-component-2
 spec:
   image:
-    name: tmlcoch-tenant/shared-namespace/test-component
+    name: example2-tenant/shared-namespace/test-component
     visibility: private
 ```
 
@@ -365,10 +377,10 @@ metadata:
   labels:
     build.konflux-ci.dev/component: test-component
   name: imagerepository-for-test-component
-  namespace: tmlcoch-tenant
+  namespace: example2-tenant
 spec:
   image:
-    name: tmlcoch-tenant/shared-namespace/test-component
+    name: example2-tenant/shared-namespace/test-component
     visibility: private
 ```
 
@@ -389,7 +401,7 @@ Here, two old-model components share the same git repository and the same
 actual built image, so they're grouped into **one** new-model component with
 two versions.
 
-**Old-model components** (namespace `ai-tenant`):
+**Old-model components** (namespace `example3-tenant`):
 ```yaml
 # llama-stack-cpu — revision: main
 metadata:
@@ -397,15 +409,15 @@ metadata:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-oci-ta","bundle":"latest"}'
 spec:
   application: llama-stack
-  containerImage: quay.io/redhat-user-workloads/ai-tenant/llama-stack/llama-stack-cpu
+  containerImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu
   source:
     git:
-      url: https://gitlab.com/redhat/rhel-ai/llama-stack/containers
+      url: https://gitlab.example.com/example3-org/example3-repo
       revision: main
       context: .
       dockerfileUrl: Containerfile.cpu-ubi9
 status:
-  lastPromotedImage: quay.io/redhat-user-workloads/ai-tenant/llama-stack/llama-stack-cpu@sha256:b816ce65124353a001905a03492018775b5a476ed5465dddb36366ef04df44d8
+  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu@sha256:b816ce65124353a001905a03492018775b5a476ed5465dddb36366ef04df44d8
 ---
 # llama-stack-cpu-rhoai-2-25 — revision: rhoai-2.25
 metadata:
@@ -413,16 +425,16 @@ metadata:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-oci-ta","bundle":"latest"}'
 spec:
   application: llama-stack-rhoai-2-25
-  containerImage: quay.io/redhat-user-workloads/ai-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+  containerImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
   source:
     git:
-      url: https://gitlab.com/redhat/rhel-ai/llama-stack/containers
+      url: https://gitlab.example.com/example3-org/example3-repo
       revision: rhoai-2.25
       context: .
       dockerfileUrl: Containerfile.cpu-ubi9
 status:
   # note: this is the *other* component's repo, not this component's own ImageRepository below
-  lastPromotedImage: quay.io/redhat-user-workloads/ai-tenant/llama-stack/llama-stack-cpu@sha256:6213526df186d5c53a60707e4dfb7745e68854d617d38b68e73962a4ad66e8a0
+  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu@sha256:6213526df186d5c53a60707e4dfb7745e68854d617d38b68e73962a4ad66e8a0
 ```
 
 **New-model Component** — both grouped into one, as two versions:
@@ -431,13 +443,13 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
   name: llama-stack-cpu
-  namespace: ai-tenant
+  namespace: example3-tenant
   annotations:
     mintmaker.appstudio.redhat.com/disabled: 'true'
     migration_map: '{"llama-stack-cpu": "main", "llama-stack-cpu-rhoai-2-25": "rhoai-2.25"}'
 spec:
   source:
-    url: https://gitlab.com/redhat/rhel-ai/llama-stack/containers
+    url: https://gitlab.example.com/example3-org/example3-repo
     versions:
     - name: main
       revision: main
@@ -467,12 +479,12 @@ Quay repository:
 # old IR "llama-stack-cpu"
 spec:
   image:
-    name: ai-tenant/llama-stack/llama-stack-cpu
+    name: example3-tenant/llama-stack/llama-stack-cpu
 ---
 # old IR "llama-stack-cpu-rhoai-2-25"
 spec:
   image:
-    name: ai-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+    name: example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
 ```
 
 Only one of those two repositories actually matches the grouped component's
@@ -484,14 +496,14 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: ImageRepository
 metadata:
   name: imagerepository-for-llama-stack-cpu
-  namespace: ai-tenant
+  namespace: example3-tenant
   annotations:
     build.konflux-ci.dev/update-component-image: 'true'
   labels:
     build.konflux-ci.dev/component: llama-stack-cpu
 spec:
   image:
-    name: ai-tenant/llama-stack/llama-stack-cpu
+    name: example3-tenant/llama-stack/llama-stack-cpu
     visibility: private
 ```
 
@@ -505,13 +517,13 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: ImageRepository
 metadata:
   name: llama-stack-cpu-rhoai-2-25
-  namespace: ai-tenant
+  namespace: example3-tenant
   annotations: {}
   labels:
     build.konflux-ci.dev/component: llama-stack-cpu
 spec:
   image:
-    name: ai-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+    name: example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
     visibility: private
 ```
 
@@ -524,7 +536,7 @@ at its own onboarded image, and that's the real build output the grouping
 logic matches on.
 
 Migration doesn't change where your pipeline runs actually push — it only
-rewrites labels, annotations, names, and similar metadata (section 11) — so
+rewrites labels, annotations, names, and similar metadata ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)) — so
 after migration, builds for the `rhoai-2.25` version will keep pushing to the
 shared `llama-stack-cpu` repository, exactly as before. The old
 `llama-stack-cpu-rhoai-2-25` repository itself isn't deleted — anything still
@@ -540,13 +552,19 @@ drive `spec.containerImage`. If your versions push to different images, only
 one of them can ever be the component's officially-managed image — the rest
 are left as unmanaged, carried-forward repositories like this one.
 
+Keep in mind this only concerns the component's *build* output image —
+`spec.containerImage`/the managed ImageRepository is just the internal Konflux
+repository each version's build pushes to, not where you ship from. You can
+still release each version to a different release repository regardless of
+how many of them share the same build output image.
+
 ## 6. Example 4 — consolidation with your own, non-Konflux registry
 
-Three old-model components all build to `quay.io/rhceph-ci/promtail` — a
+Three old-model components all build to `quay.io/custom-example4-ci/promtail` — a
 registry outside the `quay.io/redhat-user-workloads/...` namespace that
 Konflux manages.
 
-**Old-model components** (namespace `ceph-tenant`):
+**Old-model components** (namespace `example4-tenant`):
 ```yaml
 # promtail-6-1 — revision: release-6.1
 metadata:
@@ -554,11 +572,11 @@ metadata:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-multi-platform-oci-ta","bundle":"latest"}'
 spec:
   application: ceph-6-1
-  containerImage: quay.io/rhceph-dev/promtail
+  containerImage: quay.io/custom-example4-dev/promtail
   source:
-    git: {url: https://github.com/ibmstorage/promtail.git, revision: release-6.1, context: ./, dockerfileUrl: Dockerfile}
+    git: {url: https://github.com/example4-org/example4-repo.git, revision: release-6.1, context: ./, dockerfileUrl: Dockerfile}
 status:
-  lastPromotedImage: quay.io/rhceph-ci/promtail@sha256:07dc6b7f5af74a53d7c85ab0e2d88fe46bf20ff74058b9e61819f3aa594c7e0e
+  lastPromotedImage: quay.io/custom-example4-ci/promtail@sha256:07dc6b7f5af74a53d7c85ab0e2d88fe46bf20ff74058b9e61819f3aa594c7e0e
 ---
 # promtail-7-1 — revision: release-7.1  (same containerImage/application/pipeline-annotation pattern, different release)
 ---
@@ -573,12 +591,12 @@ apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
   name: promtail
-  namespace: ceph-tenant
+  namespace: example4-tenant
   annotations:
     migration_map: '{"promtail-6-1": "6-1", "promtail-7-1": "7-1", "promtail-8-1": "8-1"}'
 spec:
   source:
-    url: https://github.com/ibmstorage/promtail.git
+    url: https://github.com/example4-org/example4-repo.git
     versions:
     - {name: 6-1, revision: release-6.1, context: ./, dockerfilePath: Dockerfile}
     - {name: 7-1, revision: release-7.1, context: ./, dockerfilePath: Dockerfile}
@@ -588,7 +606,7 @@ spec:
       pipelinespec-from-bundle:
         bundle: latest
         name: docker-build-multi-platform-oci-ta
-  containerImage: quay.io/rhceph-ci/promtail
+  containerImage: quay.io/custom-example4-ci/promtail
 ```
 Again, all three old components shared the same
 `build.appstudio.openshift.io/pipeline` annotation, so it collapses into one
@@ -607,10 +625,11 @@ Unlike ImageRepositories (next section), migration never leaves an
 old-model Component out. Even if a component has neither
 `status.lastPromotedImage` nor `spec.containerImage` set at all, the
 migration script still converts it: it looks for an ImageRepository already
-linked to that component and borrows its image from there, or, failing
-that, converts the component anyway without a container image set rather
-than dropping it. Either way, every old-model Component you have ends up as
-(part of) a new-model Component somewhere.
+linked to that component and borrows its image from there, or, if no such
+ImageRepository exists (or it exists but has no image yet), converts the
+component anyway without a container image set rather than dropping it.
+Either way, every old-model Component you have ends up as (part of) a
+new-model Component somewhere.
 
 ## 8. Old ImageRepositories that aren't carried forward
 
@@ -667,8 +686,8 @@ named after that Application.
 apiVersion: konflux-ci.dev/v1beta2
 kind: ComponentGroup
 metadata:
-  name: aap-aa
-  namespace: aap-aa-tenant
+  name: aap-aa-application
+  namespace: example1-tenant
 spec:
   components:
   - name: aap-aa
@@ -688,22 +707,22 @@ last-built commit recorded on the old-model component:
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Snapshot
 metadata:
-  name: aap-aa
-  namespace: aap-aa-tenant
+  name: aap-aa-application
+  namespace: example1-tenant
   labels:
     test.appstudio.openshift.io/type: override
   annotations:
     test.appstudio.openshift.io/keep-snapshot: 'true'
     argocd.argoproj.io/sync-wave: '5'
 spec:
-  componentGroup: aap-aa
+  componentGroup: aap-aa-application
   components:
   - name: aap-aa
     version: main
-    containerImage: quay.io/redhat-user-workloads/aap-aa-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
+    containerImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
     source:
       git:
-        url: https://gitlab.cee.redhat.com/automation-analytics/automation-analytics-backend.git
+        url: https://gitlab.example.com/example1-org/example1-repo.git
         revision: 736b5b76d3afcc6c02989898e059ede53713d145
 ```
 
@@ -713,7 +732,10 @@ migration instead of waiting for a fresh build. If a particular version
 never had both pieces of data (for example, it was never successfully
 built), it's simply left out of the Snapshot — it's still listed in the
 `ComponentGroup`, just not in the `Snapshot`. If *no* version in the group
-qualifies, no `Snapshot` is created for that group at all.
+qualifies, no `Snapshot` is created for that group at all — but that's not
+permanent: once a version's first build after migration succeeds, the normal
+build/integration flow creates a `Snapshot` for it then, the same way it
+would for any newly onboarded component.
 
 A `ComponentGroup` can also list several genuinely *different* new-model
 Components, not just multiple versions of one. This happens when an old
@@ -731,7 +753,7 @@ apiVersion: konflux-ci.dev/v1beta2
 kind: ComponentGroup
 metadata:
   name: podman
-  namespace: crc-tenant
+  namespace: example5-tenant
 spec:
   components:
   - name: podman
@@ -753,7 +775,7 @@ apiVersion: appstudio.redhat.com/v1alpha1
 kind: Snapshot
 metadata:
   name: podman
-  namespace: crc-tenant
+  namespace: example5-tenant
   labels:
     test.appstudio.openshift.io/type: override
   annotations:
@@ -764,24 +786,24 @@ spec:
   components:
   - name: podman
     version: main
-    containerImage: quay.io/redhat-user-workloads/crc-tenant/podman@sha256:902705d14a7baf45d786856c6075abdc01f1afc3af86d1c1a85739833d8dc319
+    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman@sha256:902705d14a7baf45d786856c6075abdc01f1afc3af86d1c1a85739833d8dc319
     source:
       git:
-        url: https://gitlab.cee.redhat.com/crc/konflux/podman.git
+        url: https://gitlab.example.com/example5-org/example5-repo.git
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
   - name: podman-macos-installer
     version: main
-    containerImage: quay.io/redhat-user-workloads/crc-tenant/podman-macos-installer@sha256:ea9a538a2c207d0dd1612b7bbfdaab74bde2d2ecc74d05be2b2be11ea4d8c410
+    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman-macos-installer@sha256:ea9a538a2c207d0dd1612b7bbfdaab74bde2d2ecc74d05be2b2be11ea4d8c410
     source:
       git:
-        url: https://gitlab.cee.redhat.com/crc/konflux/podman
+        url: https://gitlab.example.com/example5-org/example5-repo
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
   - name: podman-windows-installer
     version: main
-    containerImage: quay.io/redhat-user-workloads/crc-tenant/podman-windows-installer@sha256:6a67c9f1611cfa1423961849ac330538832fcbe5cfc361699b7ce47a5a59f238
+    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman-windows-installer@sha256:6a67c9f1611cfa1423961849ac330538832fcbe5cfc361699b7ce47a5a59f238
     source:
       git:
-        url: https://gitlab.cee.redhat.com/crc/konflux/podman
+        url: https://gitlab.example.com/example5-org/example5-repo
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
 ```
 
@@ -792,7 +814,7 @@ the *new*-model resource's name:
 - `Component`: `component-konflux_<new-component-name>.yaml`
 - `ImageRepository`: `imagerepository-konflux_<ir-name>.yaml` — the IR name
   is usually `imagerepository-for-<component-name>`, except for a repository
-  that keeps its original old name (see section 8).
+  that keeps its original old name (see [section 8](#8-old-imagerepositories-that-arent-carried-forward)).
 - `ComponentGroup`: `componentgroup_<old-application-name>.yaml`
 - `Snapshot`: `snapshot_<old-application-name>.yaml`
 
@@ -801,7 +823,7 @@ If a filename would collide with one already used in your namespace's
 extension (repeating that if `-new` collides too) rather than overwriting
 anything that's already there.
 
-As mentioned in step 2 of section 1, each of these files is also added to
+As mentioned in step 3 of [section 1](#1-what-actually-happens-step-by-step), each of these files is also added to
 your namespace's `kustomization.yaml` (its `resources:` list) alongside your
 existing old-model resources — you don't need to add them yourself.
 
@@ -809,7 +831,7 @@ existing old-model resources — you don't need to add them yourself.
 
 Once your new-model Component exists on the cluster and the migration team
 adds the `perform_migration` annotation to it (not something you do
-yourself — see step 4 in section 1), the build controller looks in your
+yourself — see step 5 in [section 1](#1-what-actually-happens-step-by-step)), the build controller looks in your
 repository's `.tekton/` directory (at each version's branch/revision)
 for the existing pipeline run files, rewrites them for the new model, and
 opens a pull request directly on your repository — one pull request per
@@ -834,7 +856,7 @@ metadata:
     appstudio.openshift.io/component: llama-stack-cpu
     pipelines.appstudio.openshift.io/type: build
   annotations:
-    build.appstudio.openshift.io/repo: "https://gitlab.com/redhat/rhel-ai/llama-stack/containers?rev={{revision}}"
+    build.appstudio.openshift.io/repo: "https://gitlab.example.com/example3-org/example3-repo?rev={{revision}}"
     build.appstudio.redhat.com/commit_sha: "{{revision}}"
     build.appstudio.redhat.com/target_branch: "{{target_branch}}"
     pipelinesascode.tekton.dev/on-cel-expression: event == "push" && target_branch == "main"
@@ -855,7 +877,7 @@ metadata:
     build.konflux-ci.dev/version: main
     pipelines.konflux-ci.dev/type: build
   annotations:
-    build.konflux-ci.dev/repo: "https://gitlab.com/redhat/rhel-ai/llama-stack/containers?rev={{revision}}"
+    build.konflux-ci.dev/repo: "https://gitlab.example.com/example3-org/example3-repo?rev={{revision}}"
     build.konflux-ci.dev/commit_sha: "{{revision}}"
     build.konflux-ci.dev/target_branch: "{{target_branch}}"
     build.konflux-ci.dev/context: "."
@@ -962,12 +984,12 @@ from the Component entirely; neither annotation is meant to stick around once
 migration is done.
 
 The one case where an entry doesn't go away on its own: an old component
-whose pipeline run couldn't be found in `.tekton/` (section 12) keeps its
+whose pipeline run couldn't be found in `.tekton/` ([section 12](#12-if-you-dont-have-pipeline-runs-in-tekton-or-dont-use-pipelines-as-code)) keeps its
 entry in `migration_map` indefinitely, since there's nothing automatic left
 to do for it. `perform_migration` is still cleared once every other entry in
 `migration_map` has been processed, so migration won't keep silently
 retrying that entry for you. At that point the leftover entry is just a
-reminder of a manual action still owed (section 12) — once you've made those
+reminder of a manual action still needed ([section 12](#12-if-you-dont-have-pipeline-runs-in-tekton-or-dont-use-pipelines-as-code)) — once you've made those
 changes yourself, you can remove that entry (or, once you've done this for
 every remaining entry, the whole `migration_map` annotation) from the
 cluster resource yourself.
@@ -980,9 +1002,9 @@ for that component — nothing breaks, but you need to apply the same changes
 yourself, by hand, to wherever your pipeline runs actually live (for example
 if you're not using Pipelines-as-Code and instead run/trigger these
 PipelineRuns some other way). Apply exactly the same checklist described in
-section 11:
+[section 11](#11-what-happens-to-your-pipeline-runs-perform_migration):
 
-1. **Renaming the file is optional**: the controller-driven flow in section 11
+1. **Renaming the file is optional**: the controller-driven flow in [section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)
    renames files from `{old-component}-push.yaml` /
    `{old-component}-pull-request.yaml` to
    `{new-component}-{version}-push.yaml` /
@@ -1033,12 +1055,12 @@ hand — your existing pipeline runs keep working under the old model, so
 there's no rush, but they will stop working once the old-model resources are
 eventually removed from the cluster.
 
-## 13. If you don't like the generated component name
+## 13. If you don't like the generated component name or grouping
 
 If you don't like the name migration came up with for a Component (or its
 ImageRepository), don't merge the pipeline-run migration pull request opened
 in your own repository once the migration team adds the `perform_migration`
-annotation (section 11). Close it, or leave it open purely as a reference.
+annotation ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)). Close it, or leave it open purely as a reference.
 
 There are two variants of this: you may be fine with *which* old components
 migration grouped together and only dislike the resulting name, or you may
@@ -1059,14 +1081,14 @@ differently.
    instead of the migration-generated one.
 3. Merge that pull request and wait for it to sync to the cluster.
 4. Manually add `perform_migration: "true"` to your new Component yourself —
-   this is normally something the migration team does for you (section 1,
-   step 4), but since this Component wasn't the one migration generated, you
+   this is normally something the migration team does for you ([section 1](#1-what-actually-happens-step-by-step),
+   step 5), but since this Component wasn't the one migration generated, you
    need to trigger it yourself. This causes the build controller to open a
    fresh pipeline-run migration pull request in your repository, this time
    built against your chosen Component name.
 5. Once that's all confirmed working, go back to `konflux-release-data` and
    remove the original migration-generated Component/ImageRepository YAML
-   (the ones you replaced), and close the pull request from section 11 you
+   (the ones you replaced), and close the pull request from [section 11](#11-what-happens-to-your-pipeline-runs-perform_migration) you
    left unmerged above.
 
 ### You also don't like the grouping
@@ -1084,7 +1106,7 @@ out of the new model) entirely. You'll also need to update the
 `ComponentGroup` file to match — its entries need to list your actual
 Component name(s) and version name(s), not the ones migration generated.
 
-If you want the `perform_migration` mechanism (section 11) to still do its
+If you want the `perform_migration` mechanism ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)) to still do its
 usual job for you — secret linking and opening the pipeline-run migration
 pull request — you'll also need to add your own `migration_map` annotation
 to your new Component, mapping each old component name you included to the
@@ -1093,7 +1115,7 @@ version name you gave it, the same shape migration would have generated
 has nothing to go on and won't do anything for this Component — in that case
 you'll need to do both yourself, by hand: link the old components' secrets to
 your new Component's build service account, and update your pipeline runs
-following the checklist in section 12.
+following the checklist in [section 12](#12-if-you-dont-have-pipeline-runs-in-tekton-or-dont-use-pipelines-as-code).
 
 Once all of this is done and working, you can remove the migration-generated
 resources from `konflux-release-data`. At that point it's on you to make sure
@@ -1114,7 +1136,7 @@ request generated for you to set up pipeline run files from scratch, use the
 the pipeline run files yourself, using your old ones as a reference if that's
 useful. Either way, this route doesn't get you the one thing that's specific
 to `perform_migration`: linking secrets that were already sitting on your old
-components' build service accounts over to the new one (section 11). You'll
+components' build service accounts over to the new one ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)). You'll
 need to link those yourself if you still need them. Everything a normal
 onboarding already links automatically still applies here regardless — the
 namespace's shared pull secret, any common secrets, and each ImageRepository's
