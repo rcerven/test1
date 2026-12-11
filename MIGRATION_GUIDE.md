@@ -1099,12 +1099,15 @@ done the whole migration for these components yourself.
 
 You'll have to create your own Component and ImageRepository YAML in
 `konflux-release-data`, from scratch rather than editing the
-migration-generated ones, grouping your old components however you actually
-want: which old components become versions of the same Component, what each
-version is named, and which old components to leave out of the grouping (or
-out of the new model) entirely. You'll also need to update the
-`ComponentGroup` file to match — its entries need to list your actual
-Component name(s) and version name(s), not the ones migration generated.
+migration-generated ones. Group your old components however you like:
+- which old components become versions of the same Component
+- what each version is named
+- which old components to leave out of the grouping (or out of the new
+  model) entirely
+
+You'll also need to update the `ComponentGroup` file to match — its entries
+need to list your actual Component name(s) and version name(s), not the ones
+migration generated.
 
 If you want the `perform_migration` mechanism ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)) to still do its
 usual job for you — secret linking and opening the pipeline-run migration
