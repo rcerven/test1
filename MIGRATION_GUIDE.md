@@ -99,12 +99,13 @@ to make the equivalent changes by hand instead, per [section 12](#12-if-you-dont
 > part shared by every old component name in the group, so an unrelated or
 > oddly-named leftover component pulled into the group can shrink that common
 > part or add extra bits to the end, leaving the generated name longer or
-> odder-looking than it would otherwise have been. For example, the `promtail`
-> component from example 4 below cleanly consolidates `promtail-6-1`,
-> `promtail-7-1`, and `promtail-8-1` into the name `promtail` — but if a
-> leftover test component named, say, `promtail-delete-me` shared the same
-> git repo and image and got pulled into that same group, the generated name
-> would come out as `promtail-delete-me` instead.
+> odder-looking than it would otherwise have been. For example, the
+> `test-component-delta` component from example 4 below cleanly consolidates
+> `test-component-delta-6-1`, `test-component-delta-7-1`, and
+> `test-component-delta-8-1` into the name `test-component-delta` — but if a
+> leftover test component named, say, `test-component-delta-delete-me` shared
+> the same git repo and image and got pulled into that same group, the
+> generated name would come out as `test-component-delta-delete-me` instead.
 
 Old-model Components are grouped into a single new-model Component when they
 share **all** of:
@@ -148,18 +149,18 @@ see.
 The simplest case: one old-model Component, one old-model ImageRepository,
 nothing to consolidate.
 
-**Old-model Component** (`aap-aa`, namespace `example1-tenant`):
+**Old-model Component** (`test-component-alpha`, namespace `example1-tenant`):
 ```yaml
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Component
 metadata:
-  name: aap-aa
+  name: test-component-alpha
   namespace: example1-tenant
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"fbc-builder","bundle":"latest"}'
 spec:
-  application: aap-aa-application
-  containerImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main
+  application: test-component-alpha-application
+  containerImage: quay.io/redhat-user-workloads/example1-tenant/test-component-alpha
   source:
     git:
       url: https://gitlab.example.com/example1-org/example1-repo.git
@@ -167,7 +168,7 @@ spec:
       dockerfileUrl: Dockerfile
 status:
   lastBuiltCommit: 736b5b76d3afcc6c02989898e059ede53713d145
-  lastPromotedImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
+  lastPromotedImage: quay.io/redhat-user-workloads/example1-tenant/test-component-alpha@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
 ```
 
 **New-model Component**:
@@ -175,10 +176,10 @@ status:
 apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
-  name: aap-aa
+  name: test-component-alpha
   namespace: example1-tenant
   annotations:
-    migration_map: '{"aap-aa": "main"}'
+    migration_map: '{"test-component-alpha": "main"}'
 spec:
   source:
     url: https://gitlab.example.com/example1-org/example1-repo.git
@@ -205,7 +206,7 @@ Notice:
   entry at all.
 - The new Component's `default-build-pipeline` comes straight from the old
   component's `build.appstudio.openshift.io/pipeline` annotation shown
-  above — that's why `aap-aa` ends up with `fbc-builder` specifically.
+  above — that's why `test-component-alpha` ends up with `fbc-builder` specifically.
 - Almost nothing else survives the conversion: labels, most annotations,
   `status`, and `ownerReferences` are all dropped. Only the git source, the
   build pipeline, and (if set) the `mintmaker.appstudio.redhat.com/disabled`
@@ -214,19 +215,19 @@ Notice:
   the new Component itself, but they're what populates this version's entry
   in the `Snapshot` generated alongside it (see [section 9](#9-componentgroups-and-snapshots)).
 
-**Old-model ImageRepository** (`aap-aa`, namespace `example1-tenant`):
+**Old-model ImageRepository** (`test-component-alpha`, namespace `example1-tenant`):
 ```yaml
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: ImageRepository
 metadata:
-  name: aap-aa
+  name: test-component-alpha
   namespace: example1-tenant
   labels:
-    appstudio.redhat.com/application: aap-aa-application
-    appstudio.redhat.com/component: aap-aa
+    appstudio.redhat.com/application: test-component-alpha-application
+    appstudio.redhat.com/component: test-component-alpha
 spec:
   image:
-    name: example1-tenant/aap-aa-main/automation-analytics-backend-main
+    name: example1-tenant/test-component-alpha
     visibility: public
 ```
 
@@ -238,12 +239,12 @@ metadata:
   annotations:
     build.konflux-ci.dev/update-component-image: 'true'
   labels:
-    build.konflux-ci.dev/component: aap-aa
-  name: imagerepository-for-aap-aa
+    build.konflux-ci.dev/component: test-component-alpha
+  name: imagerepository-for-test-component-alpha
   namespace: example1-tenant
 spec:
   image:
-    name: example1-tenant/aap-aa-main/automation-analytics-backend-main
+    name: example1-tenant/test-component-alpha
     visibility: public
 ```
 Notice:
@@ -270,7 +271,7 @@ matching falls back to `spec.containerImage` directly. They're grouped into
 
 **Old-model components** (namespace `example2-tenant`):
 ```yaml
-# test-component-mainver — revision: main (old Application: test-app-1)
+# test-component-beta-mainver — revision: main (old Application: test-app-1)
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build","bundle":"latest"}'
@@ -284,7 +285,7 @@ spec:
       context: ./
       dockerfileUrl: Containerfile
 ---
-# test-component-2 — revision: test-branch (old Application: test-app-2)
+# test-component-beta-2 — revision: test-branch (old Application: test-app-2)
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build","bundle":"latest"}'
@@ -305,10 +306,10 @@ Neither even has a `status` block at all here.
 apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
-  name: test-component
+  name: test-component-beta
   namespace: example2-tenant
   annotations:
-    migration_map: '{"test-component-mainver": "mainver", "test-component-2": "2"}'
+    migration_map: '{"test-component-beta-mainver": "mainver", "test-component-beta-2": "2"}'
 spec:
   source:
     url: https://github.com/example2-org/example2-repo
@@ -336,7 +337,7 @@ Notice:
   it's purely numeric) — a concrete reminder that version-name derivation
   doesn't follow a fixed branch/release-number pattern ([section 2](#2-how-your-components-get-grouped)); always
   check `migration_map` rather than assuming.
-- `test-component-mainver` and `test-component-2` belonged to two *different* old
+- `test-component-beta-mainver` and `test-component-beta-2` belonged to two *different* old
   Applications (`test-app-1`, `test-app-2`). That doesn't block grouping —
   only git URL, image, and namespace matter — but it does mean migration
   generates two separate `ComponentGroup`s here (one per old Application),
@@ -345,21 +346,21 @@ Notice:
 **Old-model ImageRepositories** — one per old component, but pointing at the
 exact same Quay repo:
 ```yaml
-# imagerepository-for-test-component-mainver (old Application: test-app-1)
+# imagerepository-for-test-component-beta-mainver (old Application: test-app-1)
 metadata:
   labels:
     appstudio.redhat.com/application: test-app-1
-    appstudio.redhat.com/component: test-component-mainver
+    appstudio.redhat.com/component: test-component-beta-mainver
 spec:
   image:
     name: example2-tenant/shared-namespace/test-component
     visibility: private
 ---
-# imagerepository-for-test-component-2 (old Application: test-app-2)
+# imagerepository-for-test-component-beta-2 (old Application: test-app-2)
 metadata:
   labels:
     appstudio.redhat.com/application: test-app-2
-    appstudio.redhat.com/component: test-component-2
+    appstudio.redhat.com/component: test-component-beta-2
 spec:
   image:
     name: example2-tenant/shared-namespace/test-component
@@ -375,8 +376,8 @@ metadata:
   annotations:
     build.konflux-ci.dev/update-component-image: 'true'
   labels:
-    build.konflux-ci.dev/component: test-component
-  name: imagerepository-for-test-component
+    build.konflux-ci.dev/component: test-component-beta
+  name: imagerepository-for-test-component-beta
   namespace: example2-tenant
 spec:
   image:
@@ -403,13 +404,13 @@ two versions.
 
 **Old-model components** (namespace `example3-tenant`):
 ```yaml
-# llama-stack-cpu — revision: main
+# test-component-gamma — revision: main
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-oci-ta","bundle":"latest"}'
 spec:
-  application: llama-stack
-  containerImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu
+  application: test-component-gamma-application
+  containerImage: quay.io/redhat-user-workloads/example3-tenant/test-component-gamma
   source:
     git:
       url: https://gitlab.example.com/example3-org/example3-repo
@@ -417,15 +418,15 @@ spec:
       context: .
       dockerfileUrl: Containerfile.cpu-ubi9
 status:
-  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu@sha256:b816ce65124353a001905a03492018775b5a476ed5465dddb36366ef04df44d8
+  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/test-component-gamma@sha256:b816ce65124353a001905a03492018775b5a476ed5465dddb36366ef04df44d8
 ---
-# llama-stack-cpu-rhoai-2-25 — revision: rhoai-2.25
+# test-component-gamma-rhoai-2-25 — revision: rhoai-2.25
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-oci-ta","bundle":"latest"}'
 spec:
-  application: llama-stack-rhoai-2-25
-  containerImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+  application: test-component-gamma-rhoai-2-25-application
+  containerImage: quay.io/redhat-user-workloads/example3-tenant/test-component-gamma-rhoai-2-25
   source:
     git:
       url: https://gitlab.example.com/example3-org/example3-repo
@@ -434,7 +435,7 @@ spec:
       dockerfileUrl: Containerfile.cpu-ubi9
 status:
   # note: this is the *other* component's repo, not this component's own ImageRepository below
-  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/llama-stack/llama-stack-cpu@sha256:6213526df186d5c53a60707e4dfb7745e68854d617d38b68e73962a4ad66e8a0
+  lastPromotedImage: quay.io/redhat-user-workloads/example3-tenant/test-component-gamma@sha256:6213526df186d5c53a60707e4dfb7745e68854d617d38b68e73962a4ad66e8a0
 ```
 
 **New-model Component** — both grouped into one, as two versions:
@@ -442,11 +443,11 @@ status:
 apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
-  name: llama-stack-cpu
+  name: test-component-gamma
   namespace: example3-tenant
   annotations:
     mintmaker.appstudio.redhat.com/disabled: 'true'
-    migration_map: '{"llama-stack-cpu": "main", "llama-stack-cpu-rhoai-2-25": "rhoai-2.25"}'
+    migration_map: '{"test-component-gamma": "main", "test-component-gamma-rhoai-2-25": "rhoai-2.25"}'
 spec:
   source:
     url: https://gitlab.example.com/example3-org/example3-repo
@@ -476,15 +477,15 @@ old-model component had its own ImageRepository, pointing at a different
 Quay repository:
 
 ```yaml
-# old IR "llama-stack-cpu"
+# old IR "test-component-gamma"
 spec:
   image:
-    name: example3-tenant/llama-stack/llama-stack-cpu
+    name: example3-tenant/test-component-gamma
 ---
-# old IR "llama-stack-cpu-rhoai-2-25"
+# old IR "test-component-gamma-rhoai-2-25"
 spec:
   image:
-    name: example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+    name: example3-tenant/test-component-gamma-rhoai-2-25
 ```
 
 Only one of those two repositories actually matches the grouped component's
@@ -495,15 +496,15 @@ ImageRepository:
 apiVersion: konflux-ci.dev/v1alpha1
 kind: ImageRepository
 metadata:
-  name: imagerepository-for-llama-stack-cpu
+  name: imagerepository-for-test-component-gamma
   namespace: example3-tenant
   annotations:
     build.konflux-ci.dev/update-component-image: 'true'
   labels:
-    build.konflux-ci.dev/component: llama-stack-cpu
+    build.konflux-ci.dev/component: test-component-gamma
 spec:
   image:
-    name: example3-tenant/llama-stack/llama-stack-cpu
+    name: example3-tenant/test-component-gamma
     visibility: private
 ```
 
@@ -516,21 +517,21 @@ component's `spec.containerImage`:
 apiVersion: konflux-ci.dev/v1alpha1
 kind: ImageRepository
 metadata:
-  name: llama-stack-cpu-rhoai-2-25
+  name: test-component-gamma-rhoai-2-25
   namespace: example3-tenant
   annotations: {}
   labels:
-    build.konflux-ci.dev/component: llama-stack-cpu
+    build.konflux-ci.dev/component: test-component-gamma
 spec:
   image:
-    name: example3-tenant/llama-stack-rhoai-2-25/llama-stack-cpu-rhoai-2-25
+    name: example3-tenant/test-component-gamma-rhoai-2-25
     visibility: private
 ```
 
 Why do the two old components end up matched on the same image in the first
-place? During onboarding, `llama-stack-cpu-rhoai-2-25` had its own distinct
+place? During onboarding, `test-component-gamma-rhoai-2-25` had its own distinct
 `spec.containerImage` (the repository shown above), but its pipeline runs
-were later manually changed to push to the `llama-stack-cpu` repository
+were later manually changed to push to the `test-component-gamma` repository
 instead — that's why its `status.lastPromotedImage` points there rather than
 at its own onboarded image, and that's the real build output the grouping
 logic matches on.
@@ -538,8 +539,8 @@ logic matches on.
 Migration doesn't change where your pipeline runs actually push — it only
 rewrites labels, annotations, names, and similar metadata ([section 11](#11-what-happens-to-your-pipeline-runs-perform_migration)) — so
 after migration, builds for the `rhoai-2.25` version will keep pushing to the
-shared `llama-stack-cpu` repository, exactly as before. The old
-`llama-stack-cpu-rhoai-2-25` repository itself isn't deleted — anything still
+shared `test-component-gamma` repository, exactly as before. The old
+`test-component-gamma-rhoai-2-25` repository itself isn't deleted — anything still
 referencing images already pushed there keeps working — but if you wanted
 this version to go back to pushing to its own, separate repository, you'd
 need to manually edit its pipeline run again after migration, the same way
@@ -560,40 +561,40 @@ how many of them share the same build output image.
 
 ## 6. Example 4 — consolidation with your own, non-Konflux registry
 
-Three old-model components all build to `quay.io/custom-example4-ci/promtail` — a
+Three old-model components all build to `quay.io/custom-example4-ci/test-component-delta` — a
 registry outside the `quay.io/redhat-user-workloads/...` namespace that
 Konflux manages.
 
 **Old-model components** (namespace `example4-tenant`):
 ```yaml
-# promtail-6-1 — revision: release-6.1
+# test-component-delta-6-1 — revision: release-6.1
 metadata:
   annotations:
     build.appstudio.openshift.io/pipeline: '{"name":"docker-build-multi-platform-oci-ta","bundle":"latest"}'
 spec:
-  application: ceph-6-1
-  containerImage: quay.io/custom-example4-dev/promtail
+  application: test-component-delta-6-1-application
+  containerImage: quay.io/custom-example4-dev/test-component-delta
   source:
     git: {url: https://github.com/example4-org/example4-repo.git, revision: release-6.1, context: ./, dockerfileUrl: Dockerfile}
 status:
-  lastPromotedImage: quay.io/custom-example4-ci/promtail@sha256:07dc6b7f5af74a53d7c85ab0e2d88fe46bf20ff74058b9e61819f3aa594c7e0e
+  lastPromotedImage: quay.io/custom-example4-ci/test-component-delta@sha256:07dc6b7f5af74a53d7c85ab0e2d88fe46bf20ff74058b9e61819f3aa594c7e0e
 ---
-# promtail-7-1 — revision: release-7.1  (same containerImage/application/pipeline-annotation pattern, different release)
+# test-component-delta-7-1 — revision: release-7.1  (same containerImage/application/pipeline-annotation pattern, different release)
 ---
-# promtail-8-1 — revision: release-8.1  (same containerImage/application/pipeline-annotation pattern, different release)
+# test-component-delta-8-1 — revision: release-8.1  (same containerImage/application/pipeline-annotation pattern, different release)
 ```
 
-They consolidate into one new-model component, `promtail`, with three
+They consolidate into one new-model component, `test-component-delta`, with three
 versions:
 
 ```yaml
 apiVersion: konflux-ci.dev/v1alpha1
 kind: Component
 metadata:
-  name: promtail
+  name: test-component-delta
   namespace: example4-tenant
   annotations:
-    migration_map: '{"promtail-6-1": "6-1", "promtail-7-1": "7-1", "promtail-8-1": "8-1"}'
+    migration_map: '{"test-component-delta-6-1": "6-1", "test-component-delta-7-1": "7-1", "test-component-delta-8-1": "8-1"}'
 spec:
   source:
     url: https://github.com/example4-org/example4-repo.git
@@ -606,7 +607,7 @@ spec:
       pipelinespec-from-bundle:
         bundle: latest
         name: docker-build-multi-platform-oci-ta
-  containerImage: quay.io/custom-example4-ci/promtail
+  containerImage: quay.io/custom-example4-ci/test-component-delta
 ```
 Again, all three old components shared the same
 `build.appstudio.openshift.io/pipeline` annotation, so it collapses into one
@@ -686,11 +687,11 @@ named after that Application.
 apiVersion: konflux-ci.dev/v1beta2
 kind: ComponentGroup
 metadata:
-  name: aap-aa-application
+  name: test-component-alpha-application
   namespace: example1-tenant
 spec:
   components:
-  - name: aap-aa
+  - name: test-component-alpha
     componentVersion:
       name: main
 ```
@@ -707,7 +708,7 @@ last-built commit recorded on the old-model component:
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Snapshot
 metadata:
-  name: aap-aa-application
+  name: test-component-alpha-application
   namespace: example1-tenant
   labels:
     test.appstudio.openshift.io/type: override
@@ -715,11 +716,11 @@ metadata:
     test.appstudio.openshift.io/keep-snapshot: 'true'
     argocd.argoproj.io/sync-wave: '5'
 spec:
-  componentGroup: aap-aa-application
+  componentGroup: test-component-alpha-application
   components:
-  - name: aap-aa
+  - name: test-component-alpha
     version: main
-    containerImage: quay.io/redhat-user-workloads/example1-tenant/aap-aa-main/automation-analytics-backend-main@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
+    containerImage: quay.io/redhat-user-workloads/example1-tenant/test-component-alpha@sha256:4e3de7c73fdf329d4ef354b45867c90ad57d404b66adbde717748e873ff6ca31
     source:
       git:
         url: https://gitlab.example.com/example1-org/example1-repo.git
@@ -742,27 +743,27 @@ Components, not just multiple versions of one. This happens when an old
 Application had several old Components that each get migrated on their own
 (different git URL and/or image, so they don't consolidate with each other)
 but still shared that Application — they all end up listed together under
-one `ComponentGroup`. For example, three old components — `podman`,
-`podman-macos-installer`, `podman-windows-installer` — each build their own,
+one `ComponentGroup`. For example, three old components — `test-component-epsilon`,
+`test-component-epsilon-macos-installer`, `test-component-epsilon-windows-installer` — each build their own,
 separate image, so they stay three separate new-model Components, but all
-three belonged to the old `podman` Application, so one `ComponentGroup`
+three belonged to the old `test-component-epsilon` Application, so one `ComponentGroup`
 lists all three:
 
 ```yaml
 apiVersion: konflux-ci.dev/v1beta2
 kind: ComponentGroup
 metadata:
-  name: podman
-  namespace: example5-tenant
+  name: test-component-epsilon-application
+  namespace: example9-tenant
 spec:
   components:
-  - name: podman
+  - name: test-component-epsilon
     componentVersion:
       name: main
-  - name: podman-macos-installer
+  - name: test-component-epsilon-macos-installer
     componentVersion:
       name: main
-  - name: podman-windows-installer
+  - name: test-component-epsilon-windows-installer
     componentVersion:
       name: main
 ```
@@ -774,36 +775,36 @@ qualify, so all three show up:
 apiVersion: appstudio.redhat.com/v1alpha1
 kind: Snapshot
 metadata:
-  name: podman
-  namespace: example5-tenant
+  name: test-component-epsilon-application
+  namespace: example9-tenant
   labels:
     test.appstudio.openshift.io/type: override
   annotations:
     test.appstudio.openshift.io/keep-snapshot: 'true'
     argocd.argoproj.io/sync-wave: '5'
 spec:
-  componentGroup: podman
+  componentGroup: test-component-epsilon-application
   components:
-  - name: podman
+  - name: test-component-epsilon
     version: main
-    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman@sha256:902705d14a7baf45d786856c6075abdc01f1afc3af86d1c1a85739833d8dc319
+    containerImage: quay.io/redhat-user-workloads/example9-tenant/test-component-epsilon@sha256:902705d14a7baf45d786856c6075abdc01f1afc3af86d1c1a85739833d8dc319
     source:
       git:
-        url: https://gitlab.example.com/example5-org/example5-repo.git
+        url: https://gitlab.example.com/example9-org/example9-repo.git
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
-  - name: podman-macos-installer
+  - name: test-component-epsilon-macos-installer
     version: main
-    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman-macos-installer@sha256:ea9a538a2c207d0dd1612b7bbfdaab74bde2d2ecc74d05be2b2be11ea4d8c410
+    containerImage: quay.io/redhat-user-workloads/example9-tenant/test-component-epsilon-macos-installer@sha256:ea9a538a2c207d0dd1612b7bbfdaab74bde2d2ecc74d05be2b2be11ea4d8c410
     source:
       git:
-        url: https://gitlab.example.com/example5-org/example5-repo
+        url: https://gitlab.example.com/example9-org/example9-repo
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
-  - name: podman-windows-installer
+  - name: test-component-epsilon-windows-installer
     version: main
-    containerImage: quay.io/redhat-user-workloads/example5-tenant/podman-windows-installer@sha256:6a67c9f1611cfa1423961849ac330538832fcbe5cfc361699b7ce47a5a59f238
+    containerImage: quay.io/redhat-user-workloads/example9-tenant/test-component-epsilon-windows-installer@sha256:6a67c9f1611cfa1423961849ac330538832fcbe5cfc361699b7ce47a5a59f238
     source:
       git:
-        url: https://gitlab.example.com/example5-org/example5-repo
+        url: https://gitlab.example.com/example9-org/example9-repo
         revision: 540a6ca8e76e33a59c28755862a1ef2542795ff5
 ```
 
@@ -839,21 +840,21 @@ branch, not per version: if several of your versions build from the same
 branch, their pipeline runs are all updated together in that one pull
 request.
 
-Here's what changes, illustrated with the `llama-stack-cpu` component from
-example 3 (old component `llama-stack-cpu`, new component `llama-stack-cpu`,
+Here's what changes, illustrated with the `test-component-gamma` component from
+example 3 (old component `test-component-gamma`, new component `test-component-gamma`,
 version `main`). This is an illustrative example, not a file pulled from a
 real repository — but every change shown follows exactly the rules the
 controller applies.
 
-**Before** — `.tekton/llama-stack-cpu-push.yaml`:
+**Before** — `.tekton/test-component-gamma-push.yaml`:
 ```yaml
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
-  name: llama-stack-cpu-on-push
+  name: test-component-gamma-on-push
   labels:
-    appstudio.openshift.io/application: llama-stack
-    appstudio.openshift.io/component: llama-stack-cpu
+    appstudio.openshift.io/application: test-component-gamma-application
+    appstudio.openshift.io/component: test-component-gamma
     pipelines.appstudio.openshift.io/type: build
   annotations:
     build.appstudio.openshift.io/repo: "https://gitlab.example.com/example3-org/example3-repo?rev={{revision}}"
@@ -862,18 +863,18 @@ metadata:
     pipelinesascode.tekton.dev/on-cel-expression: event == "push" && target_branch == "main"
 spec:
   taskRunTemplate:
-    serviceAccountName: build-pipeline-llama-stack-cpu
+    serviceAccountName: build-pipeline-test-component-gamma
   # ...pipelineRef, params, workspaces unchanged...
 ```
 
-**After** — `.tekton/llama-stack-cpu-main-push.yaml` (note the new filename):
+**After** — `.tekton/test-component-gamma-main-push.yaml` (note the new filename):
 ```yaml
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
-  name: llama-stack-cpu-main-on-push
+  name: test-component-gamma-main-on-push
   labels:
-    build.konflux-ci.dev/component: llama-stack-cpu
+    build.konflux-ci.dev/component: test-component-gamma
     build.konflux-ci.dev/version: main
     pipelines.konflux-ci.dev/type: build
   annotations:
@@ -884,7 +885,7 @@ metadata:
     pipelinesascode.tekton.dev/on-cel-expression: (event == "push" && target_branch == "main") && builds_enabled == "true"
 spec:
   taskRunTemplate:
-    serviceAccountName: build-pipeline-llama-stack-cpu
+    serviceAccountName: build-pipeline-test-component-gamma
   # ...pipelineRef, params, workspaces unchanged...
 ```
 
